@@ -609,7 +609,7 @@ class MineOnlyAndGroupingTest(DetectBase):
 
     def test_neighbour_deauth_burst_is_not_reported(self):
         cap = Capture()
-        cap.every(T0, T0 + 30, 0.5, lambda t: beacon(OTHER, 'Lorry', 6, 'wpa2'))
+        cap.every(T0, T0 + 30, 0.5, lambda t: beacon(OTHER, 'Neighbour', 6, 'wpa2'))
         for i in range(15):
             cap.add(T0 + 11 + i * 0.1, deauth(OTHER, CLIENT))
         self.assertEqual(self.run_capture(cap), [])
