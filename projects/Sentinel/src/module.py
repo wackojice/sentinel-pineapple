@@ -60,6 +60,9 @@ DEFAULT_SETTINGS = {
     'autostart': False,
     # Passive intrusion detection (assets/engine/detect.py)
     'wids_enabled': True,
+    # Deauthentication bursts on networks without a star are not reported (neighbours'
+    # business). Attacks aimed at your devices (karma, forged access points) still are.
+    'alerts_mine_only': True,
     'channel_window_minutes': 10,
     'audit_max_age_minutes': 60,
 }
@@ -616,7 +619,7 @@ def save_settings(request: Request):
         if key in incoming:
             settings[key] = incoming[key]
     # Switches must be real booleans, numbers real bounded integers (audit 2.2)
-    for key in ('track_clients', 'track_probes', 'autostart', 'wids_enabled'):
+    for key in ('track_clients', 'track_probes', 'autostart', 'wids_enabled', 'alerts_mine_only'):
         if not isinstance(settings.get(key), bool):
             return 'Invalid value for %s' % key, False
     try:

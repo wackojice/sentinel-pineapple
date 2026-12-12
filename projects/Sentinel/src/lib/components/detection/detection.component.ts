@@ -80,9 +80,15 @@ export class DetectionComponent implements OnInit, OnDestroy {
         }).catch((err) => this.toast(err));
     }
 
+    /** One access point or, for a grouped alert, every network of that access point. */
     rebaseline(e: any): void {
-        this.sentinel.rebaselineMyNetwork(e.bssid)
-            .then(() => this.toast('Current settings accepted as the reference'))
+        let d: any = {};
+        try { d = typeof e.details === 'string' ? JSON.parse(e.details) : (e.details || {}); } catch (_) { d = {}; }
+        const bssids: string[] = Array.isArray(d.bssids) && d.bssids.length ? d.bssids : [e.bssid];
+        bssids.reduce((p, b) => p.then(() => this.sentinel.rebaselineMyNetwork(b)), Promise.resolve())
+            .then(() => this.toast(bssids.length > 1
+                ? `Current settings accepted for ${bssids.length} networks`
+                : 'Current settings accepted as the reference'))
             .catch((err) => this.toast(err));
     }
 

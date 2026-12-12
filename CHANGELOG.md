@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.7
+- **Only alert about my networks** (Settings, on by default). Deauthentication bursts on networks without a star, your
+  neighbours', are no longer reported or notified. Attacks aimed at your devices are still reported: an access point
+  answering for any network name (karma) and a flood of fake access points. The spectrum, the audit and the channel
+  advice still show your neighbours.
+- **One alert per access point that changes.** When several of your networks that belong to the same access point
+  change at once, which is what a firmware update does, you get one alert ("Your access point changed (3 networks:
+  ...): most likely a firmware update") instead of one per network, and **Accept current settings as reference**
+  accepts all of them. A single network that changes keeps its own alert.
+- Tests: 4 more (48 in `tools/test_detect.py`).
+
 ## 0.9.6
 - **Notifications: a tip for the phone.** With ntfy's "Instant delivery" off, Android can deliver alerts late or not at
   all, even though Sentinel sent them (seen on a real phone: the messages were on ntfy.sh, not on the phone). The

@@ -230,7 +230,8 @@ def read_local_macs(sysfs='/sys/class/net'):
 class Engine(object):
 
     def __init__(self, db_path, radios=None, track_clients=False, track_probes=False,
-                 local_bssids=None, wids=True, my_networks_path=None, summary_path=None):
+                 local_bssids=None, wids=True, my_networks_path=None, summary_path=None,
+                 alerts_mine_only=True):
         self.db_path = db_path
         # The Pineapple's own access points (and every other local interface): never a
         # neighbour, never an intruder
@@ -272,7 +273,8 @@ class Engine(object):
             try:
                 import detect
                 self.detector = detect.Detector(
-                    self.conn, self.my_networks_path, self.local_bssids, track_clients)
+                    self.conn, self.my_networks_path, self.local_bssids, track_clients,
+                    mine_only=alerts_mine_only)
             except Exception as e:  # detection must never prevent listening
                 self._log_once('detector', 'intrusion detection disabled: %s' % e)
 
@@ -688,6 +690,7 @@ def main():
     engine = Engine(args.db, radios=radios, track_clients=settings.get('track_clients', False),
                     track_probes=settings.get('track_probes', False),
                     wids=settings.get('wids_enabled', True) is not False,
+                    alerts_mine_only=settings.get('alerts_mine_only', True) is not False,
                     my_networks_path=os.path.join(os.path.dirname(os.path.abspath(args.db)), 'my_networks.json'),
                     summary_path=None if args.pcap else args.summary)
 

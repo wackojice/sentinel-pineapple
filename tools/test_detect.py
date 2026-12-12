@@ -132,11 +132,11 @@ class DetectBase(unittest.TestCase):
         """The user's access point, one beacon every 0.5 s."""
         cap.every(start, end, 0.5, lambda t: beacon(HOME, ssid, 6, sec, extra))
 
-    def run_capture(self, cap, local=(), track_clients=False, patch=None):
+    def run_capture(self, cap, local=(), track_clients=False, patch=None, mine_only=True):
         path = os.path.join(self.dir, 'capture-%d.pcap' % len(os.listdir(self.dir)))
         cap.write(path)
         e = engine.Engine(self.db, track_clients=track_clients, local_bssids=set(local),
-                          my_networks_path=self.mine_path)
+                          my_networks_path=self.mine_path, alerts_mine_only=mine_only)
         if patch:
             patch(e)
         e.run_pcap(path)
@@ -231,11 +231,11 @@ class DetectTest(DetectBase):
         cap.every(T0, T0 + 30, 0.5, lambda t: beacon(OTHER, 'Neighbour', 6, 'wpa2'))
         for i in range(9):
             cap.add(T0 + 1 + i * 0.1, deauth(OTHER, CLIENT))
-        self.assertEqual(self.run_capture(cap), [])
+        self.assertEqual(self.run_capture(cap, mine_only=False), [])
 
         os.unlink(self.db)
         cap.add(T0 + 1.95, deauth(OTHER, CLIENT))
-        self.assertEqual(self.kinds(self.run_capture(cap)), [('deauth_flood', 'medium')])
+        self.assertEqual(self.kinds(self.run_capture(cap, mine_only=False)), [('deauth_flood', 'medium')])
 
     def test_deauth_flood_severity_follows_ownership(self):
         self.mark()
@@ -245,8 +245,11 @@ class DetectTest(DetectBase):
         for i in range(12):
             cap.add(T0 + 11 + i * 0.1, deauth(HOME, CLIENT))
             cap.add(T0 + 11.05 + i * 0.1, deauth(OTHER, CLIENT))
-        found = sorted((e['bssid'], e['severity']) for e in self.run_capture(cap))
+        found = sorted((e['bssid'], e['severity']) for e in self.run_capture(cap, mine_only=False))
         self.assertEqual(found, [(HOME, 'high'), (OTHER, 'medium')])
+        os.unlink(self.db)
+        found = sorted((e['bssid'], e['severity']) for e in self.run_capture(cap))   # the default
+        self.assertEqual(found, [(HOME, 'high')])
 
     def test_beacon_flood(self):
         cap = Capture()
@@ -311,7 +314,7 @@ class DetectTest(DetectBase):
         cap.every(T0, T0 + 30, 0.5, lambda t: beacon(OTHER, 'Neighbour', 6, 'wpa2'))
         for i in range(15):
             cap.add(T0 + 11 + i * 0.1, deauth(OTHER, CLIENT))
-        events = self.run_capture(cap)
+        events = self.run_capture(cap, mine_only=False)
         self.assertEqual(len(events), 1)
         macs = set(re.findall(r'[0-9a-f]{2}(?::[0-9a-f]{2}){5}', json.dumps(events) .lower()))
         self.assertEqual(macs, {OTHER})
@@ -600,6 +603,53 @@ class HandshakeBenchTest(DetectBase):
         events = self.run_capture(cap)
         d = json.loads([e for e in events if e['kind'] == 'deauth_flood'][0]['details'])
         self.assertNotIn('reconnections_after', d)
+
+class MineOnlyAndGroupingTest(DetectBase):
+    """0.9.7: no alerts about the neighbours' networks; one alert per access point that changes."""
+
+    def test_neighbour_deauth_burst_is_not_reported(self):
+        cap = Capture()
+        cap.every(T0, T0 + 30, 0.5, lambda t: beacon(OTHER, 'Lorry', 6, 'wpa2'))
+        for i in range(15):
+            cap.add(T0 + 11 + i * 0.1, deauth(OTHER, CLIENT))
+        self.assertEqual(self.run_capture(cap), [])
+
+    def test_attacks_on_your_devices_are_still_reported(self):
+        cap = Capture()
+        for j, name in enumerate(['Airport', 'Hotel', 'Cafe', 'Library', 'Office', 'Gym']):
+            cap.add(T0 + 2 + j * 0.3, beacon('0e:55:00:00:00:07', name, 6, 'open'))
+        self.assertIn('karma_ap', [k for k, _ in self.kinds(self.run_capture(cap))])
+
+    def mark_device(self, extra=b''):
+        """Three networks of one access point (UniFi-style addresses), all marked."""
+        nets = [('02:10:00:00:00:01', 'Home'), ('06:10:00:00:00:02', 'Guest'), ('0a:10:00:00:00:03', '')]
+        for bssid, name in nets:
+            self.mark(bssid=bssid, ssid=name)
+        return nets
+
+    def test_firmware_update_gives_one_alert_for_the_access_point(self):
+        nets = self.mark_device()
+        cap = Capture()
+        extra = ie(221, b'\x00\x0b\x86\x01\x02')     # a new vendor element, as after an update
+        for bssid, name in nets:
+            cap.every(T0, T0 + 40, 0.5, lambda t, b=bssid, n=name: beacon(b, n, 6, 'transition', extra))
+        changed = [e for e in self.run_capture(cap) if e['kind'] == 'my_ap_changed']
+        self.assertEqual(len(changed), 1)
+        self.assertIn('changed (3 networks', changed[0]['title'])
+        self.assertIn('firmware update', changed[0]['title'])
+        d = json.loads(changed[0]['details'])
+        self.assertEqual(sorted(d['bssids']), sorted(b for b, _ in nets))
+
+    def test_one_network_changing_keeps_the_single_alert(self):
+        nets = self.mark_device()
+        cap = Capture()
+        extra = ie(221, b'\x00\x0b\x86\x01\x02')
+        for bssid, name in nets:
+            change = bssid == nets[0][0]
+            cap.every(T0, T0 + 40, 0.5, lambda t, b=bssid, n=name, c=change: beacon(b, n, 6, 'transition', extra if c else b''))
+        changed = [e for e in self.run_capture(cap) if e['kind'] == 'my_ap_changed']
+        self.assertEqual([e['title'] for e in changed],
+                         ['Your access point "Home" changed: accept its current settings if you updated it'])
 
 class SummaryTest(DetectBase):
     """Roadmap: the small file a dashboard reads every minute."""

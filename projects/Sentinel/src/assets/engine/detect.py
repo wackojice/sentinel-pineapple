@@ -22,7 +22,9 @@ Rules (constants below, no setting in the interface for this version):
                    the PMKID to crack the password offline (handshake.py; observation only
                    while PMKID_MODE is 'observe')
 A deauth_flood on one of your access points also tells how many devices reconnected right
-after: that is how a handshake gets captured.
+after: that is how a handshake gets captured. With mine_only (the default), deauthentication
+bursts on networks without a star are not reported; my_ap_changed is grouped per physical access
+point (a firmware update changes all its networks at once).
 
 Standard library only. `run` and `commit` never raise.
 """
@@ -48,6 +50,7 @@ FLOOD_HOLD_S = 60.0            # how long new BSSIDs are kept out of the databas
 KARMA_SSIDS = 5                # distinct names announced by one BSSID over 60 s
 DOWNGRADE_WINDOWS = 2
 CHANNEL_WINDOWS = 3
+CHANGED_HOLD_S = 10.0          # an access point's networks that change within this time make one alert
 # 'observe': PMKID attempts are recorded apart (source 'observe') and never alert, so their
 # false positives can be measured on a real network first; 'alert': they become alerts.
 PMKID_MODE = 'observe'
@@ -84,6 +87,12 @@ def _title(text):
     return text if len(text) <= 120 else text[:119] + '…'
 
 
+def _device_key(bssid):
+    """The same physical access point (same rule as mynets.same_device): the vendor varies
+    the first byte and the last digit for each network it broadcasts."""
+    return (bssid[3:14], bssid[15:16])
+
+
 def _name(ssid):
     return dot11.clean_ssid(ssid or '') or '(hidden)'
 
@@ -105,8 +114,10 @@ class _Bounded(collections.OrderedDict):
 
 class Detector(object):
 
-    def __init__(self, conn, my_networks_path, local_bssids, track_clients):
+    def __init__(self, conn, my_networks_path, local_bssids, track_clients, mine_only=True):
         self.path = my_networks_path
+        self.mine_only = mine_only
+        self.changed_hold = {}         # device -> {'first': ts, 'items': {bssid: (name, details)}}
         self.muted = muted.Cache(os.path.join(os.path.dirname(my_networks_path) or '.', muted.FILENAME))
         self.local = set(local_bssids or ())
         self.track_clients = track_clients
@@ -318,11 +329,13 @@ class Detector(object):
                 self.downgrade_streak.touch(bssid, 0)
 
             if known_fps and (seen_fps - known_fps) and not conflict and not (weaker or lost_pmf):
-                self._emit(now, 'my_ap_changed', 'medium', bssid,
-                           'Your access point "%s" changed: accept its current settings if you updated it' % name,
-                           {'ssid': name, 'expected': expected,
-                            'observed': {'security': security, 'pmf': pmf, 'channel': channel,
-                                         'fingerprint': sorted(seen_fps - known_fps)[0]}})
+                last = self.cooldown.get(('my_ap_changed', bssid))
+                if last is None or now - last >= COOLDOWN_S['my_ap_changed']:
+                    hold = self.changed_hold.setdefault(_device_key(bssid), {'first': now, 'items': {}})
+                    hold['items'].setdefault(bssid, (name, {
+                        'ssid': name, 'expected': expected,
+                        'observed': {'security': security, 'pmf': pmf, 'channel': channel,
+                                     'fingerprint': sorted(seen_fps - known_fps)[0]}}))
 
             channels = base.get('channels') or []
             if channels and channel and channel not in channels:
@@ -335,6 +348,31 @@ class Detector(object):
                                 'observed': {'channel': channel}})
             elif channel:
                 self.channel_streak.touch(bssid, 0)
+        self._flush_changed(now)
+
+    def _flush_changed(self, now):
+        """One alert per physical access point: when its networks change together (a firmware
+        update usually changes all of them), they are reported at once."""
+        for key, hold in list(self.changed_hold.items()):
+            if now - hold['first'] < CHANGED_HOLD_S:
+                continue
+            del self.changed_hold[key]
+            items = sorted(hold['items'].items())
+            first, (name, details) = items[0]
+            if len(items) == 1:
+                self._emit(now, 'my_ap_changed', 'medium', first,
+                           'Your access point "%s" changed: accept its current settings if you updated it' % name,
+                           details)
+                continue
+            names = [n for _, (n, _) in items]
+            details = dict(details, ssids=names, bssids=[b for b, _ in items],
+                           note='All the networks of this access point changed at once: most likely a '
+                                'firmware update. Accept the current settings if that is the case.')
+            if self._emit(now, 'my_ap_changed', 'medium', first,
+                          'Your access point changed (%d networks: %s): most likely a firmware update'
+                          % (len(items), ', '.join(names)), details):
+                for b, _ in items[1:]:
+                    self.cooldown.touch(('my_ap_changed', b), now)
 
     def _deauth(self, agg, now):
         counts, reasons = {}, {}
@@ -351,6 +389,8 @@ class Detector(object):
             self.disc_hist.touch(bssid, hist)
             if bssid in self.local:
                 continue
+            if self.mine_only and bssid not in self.mine:
+                continue           # a neighbour's network: not ours to report
             n, minute_total = counts.get(bssid, 0), sum(hist)
             if n >= DEAUTH_WINDOW or (n and minute_total >= DEAUTH_MINUTE):
                 entry = self.mine.get(bssid)

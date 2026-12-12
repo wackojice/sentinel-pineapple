@@ -24,9 +24,9 @@ about other people's devices either.
 | Imitation of your network | Another access point uses your network's name. Critical if its security is weaker than yours. |
 | Two devices, one address | Your access point's address shows up with two different settings at the same time. |
 | Weaker security | Your access point suddenly announces weaker security, or drops required PMF. |
-| Access point changed | Its fingerprint changed. Usually a firmware update; you can accept the new state in one click. |
+| Access point changed | Its fingerprint changed. Usually a firmware update: when all the networks of one access point change at once, you get one alert for the access point, and accept the new state in one click. |
 | Channel change | Your access point moved to a channel it doesn't normally use. |
-| Deauthentication burst | 10 deauth frames in 5 seconds, or 30 in a minute, on the same access point. |
+| Deauthentication burst | 10 deauth frames in 5 seconds, or 30 in a minute, on one of your access points. Bursts on your neighbours' networks are left out (an option in Settings). |
 | Forged access points | Dozens of access points nobody has seen before, all at once. |
 | Answers for any network | One access point announces 5 different names within a minute. |
 | Key collection attempt *(observation only for now)* | Someone keeps starting to join your access point and stops right after getting the key material (PMKID), to crack your password offline. |

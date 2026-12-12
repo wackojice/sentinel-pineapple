@@ -85,6 +85,11 @@
                 <mat-slide-toggle color="primary" [(ngModel)]="form.wids_enabled">Intrusion detection</mat-slide-toggle>
                 <p class="hint">Watches for imitations of your networks, deauthentication bursts and forged access points.
                     Passive: it never answers what it sees.</p>
+                <mat-slide-toggle color="primary" [(ngModel)]="form.alerts_mine_only" [disabled]="!form.wids_enabled">
+                    Only alert about my networks</mat-slide-toggle>
+                <p class="hint">Deauthentication bursts on networks without a star (your neighbours') are not reported.
+                    Attacks aimed at your devices, like an access point answering for any name or a flood of fake
+                    access points, still are.</p>
                 <mat-slide-toggle color="primary" [(ngModel)]="form.autostart">Start monitoring when the module opens</mat-slide-toggle>
             </div>
         </div>
