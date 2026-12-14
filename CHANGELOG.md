@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.8
+- **After a firmware update, one alert and one click.** Seen on a real UniFi network: the controller updated three
+  access points a few minutes apart, and every network of each kept reminding "changed" every 6 hours.
+  - Changes of your networks are now gathered until none comes for 2 minutes (15 at most), then reported as one alert:
+    "Your access points changed (3 access points, 9 networks): most likely a firmware update". One access point gives
+    "Your access point changed (3 networks: ...)", a single network keeps its own alert.
+  - **Accept current settings for all my networks**, a new button in Detection, takes what each of your access points
+    announces now as its reference. Access points not seen recently keep theirs.
+  - A change you have not accepted is reminded once a day instead of every 6 hours.
+  - When listening stops, changes still being gathered are reported in the last pass instead of being lost.
+- Tests: 2 more.
+
 ## 0.9.7
 - **Only alert about my networks** (Settings, on by default). Deauthentication bursts on networks without a star, your
   neighbours', are no longer reported or notified. Attacks aimed at your devices are still reported: an access point

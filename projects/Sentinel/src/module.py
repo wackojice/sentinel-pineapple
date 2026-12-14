@@ -1031,6 +1031,34 @@ def rebaseline_my_network(request: Request):
     return _my_networks_reply(entries)
 
 
+@module.handles_action('rebaseline_all_my_networks')
+def rebaseline_all_my_networks(request: Request):
+    """After a firmware update: take what each of your access points announces now as its
+    reference. Access points not seen recently enough keep their old reference."""
+    import mynets
+    entries = mynets.load(_mynets_path())
+    if not entries:
+        return 'You have no networks marked as yours', False
+
+    def build(c):
+        done, kept = [], []
+        for bssid in sorted(entries):
+            found = mynets.baseline_from_db(c, bssid)
+            if found is None:
+                kept.append(bssid)
+            else:
+                entries[bssid] = mynets.make_entry(bssid, found)
+                done.append(bssid)
+        return done, kept
+    done, kept = _with_db(build, ([], sorted(entries)))
+    if done:
+        try:
+            mynets.save(_mynets_path(), entries)
+        except (IOError, OSError) as e:
+            return 'Could not save the list: %s' % e, False
+    return {'accepted': len(done), 'kept': len(kept)}
+
+
 @module.handles_action('suggest_my_networks')
 def suggest_my_networks(request: Request):
     import mynets

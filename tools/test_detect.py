@@ -632,7 +632,7 @@ class MineOnlyAndGroupingTest(DetectBase):
         cap = Capture()
         extra = ie(221, b'\x00\x0b\x86\x01\x02')     # a new vendor element, as after an update
         for bssid, name in nets:
-            cap.every(T0, T0 + 40, 0.5, lambda t, b=bssid, n=name: beacon(b, n, 6, 'transition', extra))
+            cap.every(T0, T0 + 200, 0.5, lambda t, b=bssid, n=name: beacon(b, n, 6, 'transition', extra))
         changed = [e for e in self.run_capture(cap) if e['kind'] == 'my_ap_changed']
         self.assertEqual(len(changed), 1)
         self.assertIn('changed (3 networks', changed[0]['title'])
@@ -640,13 +640,29 @@ class MineOnlyAndGroupingTest(DetectBase):
         d = json.loads(changed[0]['details'])
         self.assertEqual(sorted(d['bssids']), sorted(b for b, _ in nets))
 
+    def test_access_points_updated_minutes_apart_give_one_alert(self):
+        nets = self.mark_device()
+        other = [('02:20:00:00:00:01', 'Home'), ('06:20:00:00:00:02', 'Guest')]   # a second access point
+        for bssid, name in other:
+            self.mark(bssid=bssid, ssid=name)
+        cap = Capture()
+        extra = ie(221, b'\x00\x0b\x86\x01\x02')
+        for bssid, name in nets:                                         # updated first...
+            cap.every(T0, T0 + 600, 0.5, lambda t, b=bssid, n=name: beacon(b, n, 6, 'transition', extra))
+        for bssid, name in other:                                        # ...this one 90 s later
+            cap.every(T0, T0 + 600, 0.5, lambda t, b=bssid, n=name: beacon(
+                b, n, 6, 'transition', extra if t >= T0 + 90 else b''))
+        changed = [e for e in self.run_capture(cap) if e['kind'] == 'my_ap_changed']
+        self.assertEqual(len(changed), 1)
+        self.assertIn('2 access points, 5 networks', changed[0]['title'])
+
     def test_one_network_changing_keeps_the_single_alert(self):
         nets = self.mark_device()
         cap = Capture()
         extra = ie(221, b'\x00\x0b\x86\x01\x02')
         for bssid, name in nets:
             change = bssid == nets[0][0]
-            cap.every(T0, T0 + 40, 0.5, lambda t, b=bssid, n=name, c=change: beacon(b, n, 6, 'transition', extra if c else b''))
+            cap.every(T0, T0 + 200, 0.5, lambda t, b=bssid, n=name, c=change: beacon(b, n, 6, 'transition', extra if c else b''))
         changed = [e for e in self.run_capture(cap) if e['kind'] == 'my_ap_changed']
         self.assertEqual([e['title'] for e in changed],
                          ['Your access point "Home" changed: accept its current settings if you updated it'])

@@ -20,6 +20,9 @@
         </div>
         <div class="counter-actions">
             <span class="soft">Unread alerts, by severity</span>
+            <button mat-stroked-button *ngIf="data.my_networks" (click)="acceptAll()"
+                    title="After a router or firmware update: take what each of your access points announces now as its reference">
+                Accept current settings for all my networks</button>
             <button mat-stroked-button [disabled]="!data.unacknowledged" (click)="markAllRead()">Mark all as read</button>
         </div>
         <div class="muted-line" *ngIf="data.muted?.length">

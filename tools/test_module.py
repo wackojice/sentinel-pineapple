@@ -490,6 +490,36 @@ class MyNetworksTest(ModuleTestCase):
         self.assertFalse(self.call('rebaseline_my_network', bssid='0e:99:00:00:00:06')[1])
 
 
+class AcceptAllTest(ModuleTestCase):
+    """0.9.8: after a firmware update, every marked network takes its current settings."""
+
+    def test_accept_all(self):
+        import store
+        import mynets
+        self.assertEqual(self.call('rebaseline_all_my_networks')[1], False)     # nothing marked
+        conn = store.connect(m.DB_PATH)
+        now = __import__('time').time()
+        with conn:
+            for bssid, fp in (('02:00:00:00:00:01', 'new1'), ('02:00:00:00:00:02', 'new2')):
+                conn.execute("INSERT INTO aps (bssid, ssid, channel, security, pmf, fingerprint, first_seen, "
+                             "last_seen, beacons) VALUES (?, 'Home', 6, 'WPA2-PSK', 'none', ?, ?, ?, 50)",
+                             (bssid, fp, now - 60, now))
+                conn.execute('INSERT INTO ap_fingerprints VALUES (?, ?, ?, ?, ?)', (bssid, fp, now - 60, now, 50))
+                conn.execute('INSERT INTO ap_channels VALUES (?, ?, ?, ?, ?, ?, ?)',
+                             (bssid, 'Home', 6, 'WPA2-PSK', now - 60, now, 50))
+        conn.close()
+        entries = {}
+        for bssid in ('02:00:00:00:00:01', '02:00:00:00:00:02', '02:00:00:00:00:03'):
+            entries[bssid] = {'bssid': bssid, 'ssid': 'Home', 'added_at': 1,
+                              'baseline': {'security': 'WPA2-PSK', 'pmf': 'none', 'channels': [6], 'fingerprints': ['old']}}
+        mynets.save(m._mynets_path(), entries)
+        r = self.call('rebaseline_all_my_networks')
+        self.assertEqual(r, {'accepted': 2, 'kept': 1})
+        saved = mynets.load(m._mynets_path())
+        self.assertIn('new1', saved['02:00:00:00:00:01']['baseline']['fingerprints'])
+        self.assertEqual(saved['02:00:00:00:00:03']['baseline']['fingerprints'], ['old'])
+
+
 class DetectionActionsTest(ModuleTestCase):
     """Roadmap 5.8: detection data for the interface, bounded parameters."""
 

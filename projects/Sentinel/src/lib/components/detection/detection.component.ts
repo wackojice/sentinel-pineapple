@@ -80,6 +80,17 @@ export class DetectionComponent implements OnInit, OnDestroy {
         }).catch((err) => this.toast(err));
     }
 
+    /** After a firmware update: every one of your networks takes its current settings as reference. */
+    acceptAll(): void {
+        if (!window.confirm('Take what each of your access points announces now as its reference? '
+            + 'Do this after you or your router updated them.')) { return; }
+        this.sentinel.rebaselineAllMyNetworks().then((r) => {
+            this.toast(`Current settings accepted for ${r.accepted} network${r.accepted === 1 ? '' : 's'}`
+                + (r.kept ? `; ${r.kept} not seen recently kept their reference` : ''));
+            this.load();
+        }).catch((err) => this.toast(err));
+    }
+
     /** One access point or, for a grouped alert, every network of that access point. */
     rebaseline(e: any): void {
         let d: any = {};

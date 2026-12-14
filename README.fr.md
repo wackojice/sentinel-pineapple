@@ -24,7 +24,7 @@ appareils des autres non plus.
 | Imitation de ton réseau | Une autre borne utilise le nom de ton réseau. Critique si sa sécurité est plus faible que la tienne. |
 | Deux appareils, une adresse | L'adresse de ta borne apparaît avec deux réglages différents en même temps. |
 | Sécurité plus faible | Ta borne annonce soudain une sécurité plus faible, ou n'exige plus le PMF. |
-| Borne modifiée | Son empreinte a changé. Souvent une mise à jour : quand tous les réseaux d'une borne changent en même temps, tu reçois une seule alerte pour la borne, et tu acceptes le nouvel état en un clic. |
+| Borne modifiée | Son empreinte a changé. Souvent une mise à jour : quand tous les réseaux d'une borne changent en même temps, tu reçois une seule alerte, même si la mise à jour touche tes bornes à quelques minutes d'intervalle. **Accept current settings for all my networks** (Detection) prend le nouvel état en un clic. |
 | Changement de canal | Ta borne est passée sur un canal qu'elle n'utilise pas d'habitude. |
 | Rafale de désauthentifications | 10 trames en 5 secondes, ou 30 en une minute, sur une de tes bornes. Les rafales sur les réseaux des voisins sont ignorées (option dans Settings). |
 | Faux points d'accès | Des dizaines de bornes jamais vues, toutes en même temps. |

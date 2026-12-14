@@ -62,6 +62,7 @@ export class SentinelService {
     }
     clearMyNetworks(): Promise<any> { return this.request('clear_my_networks', { confirm: true }); }
     rebaselineMyNetwork(bssid: string): Promise<any> { return this.request('rebaseline_my_network', { bssid }); }
+    rebaselineAllMyNetworks(): Promise<any> { return this.request('rebaseline_all_my_networks'); }
     suggestMyNetworks(bssid: string): Promise<any> { return this.request('suggest_my_networks', { bssid }); }
 
     /**

@@ -50,7 +50,8 @@ FLOOD_HOLD_S = 60.0            # how long new BSSIDs are kept out of the databas
 KARMA_SSIDS = 5                # distinct names announced by one BSSID over 60 s
 DOWNGRADE_WINDOWS = 2
 CHANNEL_WINDOWS = 3
-CHANGED_HOLD_S = 10.0          # an access point's networks that change within this time make one alert
+CHANGED_QUIET_S = 120.0        # changes of your networks are gathered until none comes for this long...
+CHANGED_MAX_S = 900.0          # ...or for at most this long: UniFi updates its access points minutes apart
 # 'observe': PMKID attempts are recorded apart (source 'observe') and never alert, so their
 # false positives can be measured on a real network first; 'alert': they become alerts.
 PMKID_MODE = 'observe'
@@ -65,7 +66,7 @@ PROTECTED = ('evil_twin', 'my_ap_conflict', 'my_ap_downgrade', 'pmkid_attempt')
 
 COOLDOWN_S = {
     'evil_twin': 3600, 'my_ap_conflict': 3600, 'my_ap_downgrade': 3600,
-    'my_ap_changed': 6 * 3600, 'my_ap_channel': 6 * 3600,
+    'my_ap_changed': 24 * 3600, 'my_ap_channel': 6 * 3600,
     'deauth_flood': 600, 'beacon_flood': 600, 'karma_ap': 3600, 'pmkid_attempt': 1800, 'suppressed': 0,
 }
 
@@ -117,7 +118,8 @@ class Detector(object):
     def __init__(self, conn, my_networks_path, local_bssids, track_clients, mine_only=True):
         self.path = my_networks_path
         self.mine_only = mine_only
-        self.changed_hold = {}         # device -> {'first': ts, 'items': {bssid: (name, details)}}
+        self.changed = None            # {'first', 'last', 'items': {bssid: (name, details)}} being gathered
+        self.final = False             # set by the engine for its last pass before stopping
         self.muted = muted.Cache(os.path.join(os.path.dirname(my_networks_path) or '.', muted.FILENAME))
         self.local = set(local_bssids or ())
         self.track_clients = track_clients
@@ -331,8 +333,11 @@ class Detector(object):
             if known_fps and (seen_fps - known_fps) and not conflict and not (weaker or lost_pmf):
                 last = self.cooldown.get(('my_ap_changed', bssid))
                 if last is None or now - last >= COOLDOWN_S['my_ap_changed']:
-                    hold = self.changed_hold.setdefault(_device_key(bssid), {'first': now, 'items': {}})
-                    hold['items'].setdefault(bssid, (name, {
+                    if self.changed is None:
+                        self.changed = {'first': now, 'last': now, 'items': {}}
+                    if bssid not in self.changed['items']:
+                        self.changed['last'] = now
+                    self.changed['items'].setdefault(bssid, (name, {
                         'ssid': name, 'expected': expected,
                         'observed': {'security': security, 'pmf': pmf, 'channel': channel,
                                      'fingerprint': sorted(seen_fps - known_fps)[0]}}))
@@ -351,28 +356,37 @@ class Detector(object):
         self._flush_changed(now)
 
     def _flush_changed(self, now):
-        """One alert per physical access point: when its networks change together (a firmware
-        update usually changes all of them), they are reported at once."""
-        for key, hold in list(self.changed_hold.items()):
-            if now - hold['first'] < CHANGED_HOLD_S:
-                continue
-            del self.changed_hold[key]
-            items = sorted(hold['items'].items())
-            first, (name, details) = items[0]
-            if len(items) == 1:
-                self._emit(now, 'my_ap_changed', 'medium', first,
-                           'Your access point "%s" changed: accept its current settings if you updated it' % name,
-                           details)
-                continue
-            names = [n for _, (n, _) in items]
-            details = dict(details, ssids=names, bssids=[b for b, _ in items],
-                           note='All the networks of this access point changed at once: most likely a '
-                                'firmware update. Accept the current settings if that is the case.')
-            if self._emit(now, 'my_ap_changed', 'medium', first,
-                          'Your access point changed (%d networks: %s): most likely a firmware update'
-                          % (len(items), ', '.join(names)), details):
-                for b, _ in items[1:]:
-                    self.cooldown.touch(('my_ap_changed', b), now)
+        """
+        One alert for changes that come together. A firmware update changes every network of
+        an access point at once, and UniFi updates its access points a few minutes apart: the
+        changes are gathered until none comes for CHANGED_QUIET_S (CHANGED_MAX_S at most).
+        """
+        c = self.changed
+        if c is None or (not self.final and now - c['last'] < CHANGED_QUIET_S
+                         and now - c['first'] < CHANGED_MAX_S):
+            return
+        self.changed = None
+        items = sorted(c['items'].items())
+        first, (name, details) = items[0]
+        if len(items) == 1:
+            self._emit(now, 'my_ap_changed', 'medium', first,
+                       'Your access point "%s" changed: accept its current settings if you updated it' % name,
+                       details)
+            return
+        devices = sorted(set(_device_key(b) for b, _ in items))
+        names = sorted(set(n for _, (n, _) in items))
+        if len(devices) == 1:
+            title = 'Your access point changed (%d networks: %s): most likely a firmware update' % (
+                len(items), ', '.join(names))
+        else:
+            title = 'Your access points changed (%d access points, %d networks): most likely a firmware update' % (
+                len(devices), len(items))
+        details = dict(details, ssids=names, bssids=[b for b, _ in items], access_points=len(devices),
+                       note='These networks changed together: most likely a firmware update. If so, accept '
+                            'the current settings (Detection: "Accept current settings for all my networks").')
+        if self._emit(now, 'my_ap_changed', 'medium', first, _title(title), details):
+            for b, _ in items[1:]:
+                self.cooldown.touch(('my_ap_changed', b), now)
 
     def _deauth(self, agg, now):
         counts, reasons = {}, {}

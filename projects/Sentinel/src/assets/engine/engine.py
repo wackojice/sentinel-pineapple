@@ -287,13 +287,14 @@ class Engine(object):
         if seen < 3:
             print(message, file=sys.stderr, flush=True)
 
-    def flush_window(self):
+    def flush_window(self, final=False):
         """
         End of a 5 s window: the detector reads it, the aggregator writes it, then the
         detector writes its events. Each step has its own guard: detection never stops
         the capture, and a database error is counted, not fatal.
         """
         if self.detector is not None:
+            self.detector.final = final   # last pass: report what is still being gathered
             try:
                 self.detector.run(self.agg, self.last_ts or time.time())
             except Exception as e:
@@ -560,7 +561,7 @@ class Engine(object):
                 self.notifier = None
             for r in self.radios:
                 r.close()
-            self.flush_window()
+            self.flush_window(final=True)
             self.running = False
             self.write_status()
             self.write_summary()  # says the engine stopped
@@ -583,7 +584,7 @@ class Engine(object):
             self.handle(buf, ts)
             count += 1
             last_ts = ts
-        self.flush_window()
+        self.flush_window(final=True)
         self.running = False
         self.write_status({'replayed_file': os.path.basename(path), 'replayed_frames': count,
                            'replay_last_ts': last_ts})
